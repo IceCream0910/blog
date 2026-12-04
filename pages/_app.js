@@ -11,6 +11,7 @@ import '../styles/graph.css'
 import '../styles/post-narration.css'
 import { Header } from "../components/Header";
 import { useRouter } from 'next/router';
+import Head from "next/head";
 import { Spinner } from "../components/Spinner";
 import { motion } from 'framer-motion';
 
@@ -58,6 +59,7 @@ export default function App({ Component, pageProps }) {
 
   return (
     <ThemeProvider manageDocumentTheme={router.pathname !== "/embed/[pageId]"}>
+      {router.pathname === "/embed/[pageId]" && <Head><meta name="robots" content="noindex,follow" /></Head>}
       <SearchProvider>
       <currentPostContext.Provider value={{ title, postId, setTitle, setPostId }}>
         {loading ? title ? (

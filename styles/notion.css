@@ -1,5 +1,5 @@
 :root {
-    --notion-font: "NanumSquareNeo", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", sans-serif;
+    --notion-font: var(--blog-font);
     --fg-color: rgb(55, 53, 47);
     --fg-color-0: rgba(55, 53, 47, 0.09);
     --fg-color-1: rgba(55, 53, 47, 0.16);
@@ -689,8 +689,7 @@ details.notion-toggle .notion-h {
 }
 
 .notion-page-icon {
-    font-family: 'Apple Color Emoji', 'Segoe UI Emoji', NotoColorEmoji, 'Noto Color Emoji',
-        'Segoe UI Symbol', 'Android Emoji', EmojiSymbols;
+    font-family: var(--emoji-font), sans-serif;
     font-size: 1.1em;
     fill: var(--fg-color-6);
     color: var(--fg-color-icon);
@@ -828,7 +827,7 @@ svg.notion-page-icon {
     background: var(--primary-light);
     border-radius: 7px;
     font-size: 85%;
-    font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, Courier, monospace;
+    font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, Courier, var(--emoji-font), monospace;
 }
 
 .notion-inline-underscore {
@@ -946,6 +945,11 @@ svg.notion-page-icon {
     margin-top: 2px;
 }
 
+.notion-article-paragraph {
+    margin: 0;
+    line-height: inherit;
+}
+
 .notion-text-children {
     padding-left: 1.5em;
     display: flex;
@@ -985,7 +989,7 @@ svg.notion-page-icon {
     box-sizing: border-box;
     overflow: auto;
     background: var(--bg-color-1);
-    font-family: SFMono-Regular, Consolas, 'Liberation Mono', Menlo, Courier, monospace;
+    font-family: SFMono-Regular, Consolas, 'Liberation Mono', Menlo, Courier, var(--emoji-font), monospace;
 }
 
 .notion-code-copy {
@@ -1227,7 +1231,9 @@ svg.notion-page-icon {
     width: 100%;
     border-radius: 15px;
     border-width: 1px;
-    align-items: center;
+    align-items: flex-start;
+    gap: 8px;
+    line-height: var(--body-line-height);
     box-sizing: border-box;
     margin: 4px 0;
     border: 1px solid var(--fg-color-0);
@@ -1237,20 +1243,26 @@ svg.notion-page-icon {
     border-color: var(--bg-color-2);
 }
 
-.notion-callout .notion-page-icon-inline {
-    margin-top: -2px;
-    align-self: flex-start;
-    width: 24px;
-    height: 24px;
-    line-height: 24px;
+.notion-callout > .notion-page-icon-inline {
+    display: grid;
+    place-items: center;
+    flex: 0 0 24px;
+    max-width: none;
+    height: 1lh;
+    max-height: none;
+    margin: 0;
+}
+
+.notion-callout > .notion-page-icon-span .notion-page-icon {
     font-size: 1.3em;
+    line-height: 1;
 }
 
 .notion-callout-text {
-    margin-left: 8px;
+    flex: 1;
+    min-width: 0;
     white-space: pre-wrap;
     word-break: break-word;
-    width: 100%;
 }
 
 .notion-toggle {
@@ -2719,6 +2731,7 @@ svg.notion-page-icon {
 .notion-simple-table {
     width: 100%;
     border-collapse: collapse;
+    font-size: 0.9375em;
     line-height: 1.6;
 }
 

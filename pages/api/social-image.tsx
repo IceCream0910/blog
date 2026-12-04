@@ -1,54 +1,60 @@
-import { NextRequest } from 'next/server';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { NextApiRequest, NextApiResponse } from 'next';
+import { ImageResponse } from 'next/og';
 import * as React from 'react';
-import '../../styles/globals.css';
+import { BLOG_DESCRIPTION, BLOG_TITLE, notionId } from '../../utils/blog-urls';
+import { getNotionPage } from '../../utils/get-notion-page';
 
-import { ImageResponse } from '@vercel/og';
-
-export const config = {
-  runtime: 'edge',
+type SocialPage = {
+  properties?: {
+    이름?: { title?: { plain_text: string }[] };
+    설명?: { rich_text?: { plain_text: string }[] };
+    태그?: { multi_select?: { name: string }[] };
+  };
+  icon?: { type: string; file?: { url: string }; external?: { url: string } };
 };
 
-export default async function handler(req: NextRequest) {
-  const fontBlack = await fetch(`${process.env.NEXT_PUBLIC_URL || 'http://localhost:3000'}/fonts/Pretendard-Black.woff`).then((res) => res.arrayBuffer());
-  const fontRegular = await fetch(`${process.env.NEXT_PUBLIC_URL || 'http://localhost:3000'}/fonts/Pretendard-Regular.woff`).then((res) => res.arrayBuffer());
+let fonts: Promise<Buffer[]> | undefined;
+
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.setHeader('Allow', 'GET, HEAD');
+    return res.status(405).end();
+  }
 
   try {
-    const { searchParams } = new URL(req.url);
-    const { id } = Object.fromEntries(searchParams);
+    const id = notionId(req.query.id);
+    fonts ??= Promise.all([
+      readFile(join(process.cwd(), 'public/fonts/Pretendard-Black.woff')),
+      readFile(join(process.cwd(), 'public/fonts/Pretendard-Regular.woff')),
+    ]);
+    const [fontBlack, fontRegular] = await fonts;
 
-    const result = await fetch(`https://api.notion.com/v1/pages/${id}`, {
-      headers: {
-        Authorization: `Bearer ${process.env.NOTION_API_KEY}`,
-        'Notion-Version': '2022-06-28',
-      },
-    });
-
-    const data = await result.json();
-    const { properties, cover, icon } = data;
-
-    const image = cover?.external?.url || cover?.file?.url || "";
-    const title = properties?.['이름']?.title?.[0]?.plain_text || "태인의 Blog";
+    const page: SocialPage = id && process.env.NOTION_API_KEY
+      ? await getNotionPage(id, { forMarkdown: true, signal: AbortSignal.timeout(4000) })
+        .then(() => fetch(`https://api.notion.com/v1/pages/${id}`, {
+          headers: {
+            Authorization: `Bearer ${process.env.NOTION_API_KEY}`,
+            'Notion-Version': '2022-06-28',
+          },
+          signal: AbortSignal.timeout(4000),
+        }))
+        .then(response => response.ok ? response.json() : {})
+        .catch(() => ({}))
+      : {};
+    const { properties, icon } = page;
+    const title = properties?.['이름']?.title?.[0]?.plain_text || BLOG_TITLE;
     const description = properties?.['설명']?.rich_text?.[0]?.plain_text || "";
-    const tags = (properties?.['태그']?.multi_select || []).map((tag: any) => tag.name);
-    const author = "태인의 Blog";
-    const authorImage = "https://whal.eu/i/EWerYvZ7";
-    const publishedAt = properties?.['작성일']?.created_time;
-    const publishedAtString = publishedAt
-      ? new Date(publishedAt).toLocaleDateString('ko-KR', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-      })
-      : "https://blog.yuntae.in";
-
-    return new ImageResponse(
+    const tags = (properties?.['태그']?.multi_select || []).map(tag => tag.name);
+    const iconUrl = icon?.type === 'file' ? icon.file?.url : icon?.type === 'external' ? icon.external?.url : undefined;
+    const render = (postIcon?: string) => new ImageResponse(
       (
         <div
           style={{
             display: 'flex',
             padding: '46px',
             background: 'linear-gradient(-45deg, #1a1b1e 30%,rgb(61, 71, 130))',
-            backdropFilter: 'blur(30px)',
             color: 'white',
             width: '100%',
             height: '100%',
@@ -85,17 +91,20 @@ export default async function handler(req: NextRequest) {
                 alignItems: 'center',
               }}
             >
-              <img
-                src={authorImage}
+              <div
                 style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
                   width: '100px',
                   height: '100px',
-                  objectFit: 'cover',
-                  objectPosition: 'center',
                   borderRadius: '50%',
                   marginRight: '16px',
+                  backgroundColor: '#343f7a',
+                  fontFamily: 'Black',
+                  fontSize: '42px',
                 }}
-              />
+              >태</div>
 
               <div
                 style={{
@@ -103,17 +112,15 @@ export default async function handler(req: NextRequest) {
                   flexDirection: 'column', fontFamily: '"Regular"'
                 }}
               >
-                <div style={{ fontSize: '32px', opacity: 0.8 }}>{author}</div>
-                <div style={{ fontSize: '20px', opacity: 0.8 }}>코드, 그리고 그 사이의 생각을 기록합니다.</div>
+                <div style={{ fontSize: '32px', opacity: 0.8 }}>{BLOG_TITLE}</div>
+                <div style={{ fontSize: '20px', opacity: 0.8 }}>{BLOG_DESCRIPTION}</div>
               </div>
             </div>
           </div>
 
-
-
-          {icon && icon.type === 'file' && (
+          {postIcon && (
             <img
-              src={icon.file.url}
+              src={postIcon}
               style={{
                 width: '200px',
                 height: '200px',
@@ -124,18 +131,6 @@ export default async function handler(req: NextRequest) {
             />
           )}
 
-          {icon && icon.type === 'external' && (
-            <img
-              src={icon.external.url}
-              style={{
-                width: '200px',
-                height: '200px',
-                position: 'absolute',
-                bottom: '60px',
-                right: '70px',
-              }}
-            />
-          )}
         </div>
       ),
       {
@@ -154,12 +149,21 @@ export default async function handler(req: NextRequest) {
           },
         ],
       },
-    );
-  } catch (e: any) {
-    console.error(`${e.message}`);
+    ).arrayBuffer();
 
-    return new Response(`Failed to generate the image`, {
-      status: 500,
+    const png = await render(iconUrl).catch(error => {
+      if (!iconUrl) throw error;
+      return render();
     });
+    if (!png.byteLength) throw new Error('Image renderer returned an empty PNG');
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Length', png.byteLength);
+    // A temporary Notion failure may produce the generic card for an article.
+    res.setHeader('Cache-Control', id && !properties ? 'no-store' : 'public, max-age=0, s-maxage=300');
+    return res.status(200).end(req.method === 'HEAD' ? undefined : Buffer.from(png));
+  } catch (error) {
+    console.error('Failed to generate social image:', error);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(500).send('Failed to generate the image');
   }
 }

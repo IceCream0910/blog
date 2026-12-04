@@ -34,7 +34,7 @@ export function Text({
   linkProtocol?: string
   inline?: boolean // TODO: currently unused
 }) {
-  const { components, recordMap, mapPageUrl, mapImageUrl, rootDomain } =
+  const { components, recordMap, mapPageUrl, mapImageUrl, rootDomain, semanticArticle } =
     useNotionContext()
 
   return (
@@ -168,10 +168,11 @@ export function Text({
                   (rootDomain && v.includes(rootDomain)) ||
                   (id && v[0] === '/')
                 ) {
+                  const query = semanticArticle ? v.split('#', 1)[0].match(/\?[^#]*$/)?.[0] || '' : ''
                   const href =
                     rootDomain && v.includes(rootDomain)
                       ? v
-                      : `${mapPageUrl(id!)}${getHashFragmentValue(v)}`
+                      : `${mapPageUrl(id!)}${query}${getHashFragmentValue(v)}`
 
                   return (
                     <components.PageLink

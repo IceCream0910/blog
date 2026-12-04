@@ -60,7 +60,7 @@
   padding: 4px 9px;
 }
 .viz-badge { display: inline-block; margin: 2px 4px 2px 0; font-size: .85em; border-radius: 999px; }
-.viz-code, .viz-bits { font-family: ui-monospace, monospace; }
+.viz-code, .viz-bits { font-family: ui-monospace, var(--emoji-font, monospace), monospace; }
 .viz-bits, .viz-items { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .viz-bits { margin-block-start: 8px; }
 .viz-bits [data-active=true] { background: var(--viz-tint); border-color: var(--viz-accent); }

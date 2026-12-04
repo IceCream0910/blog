@@ -6,7 +6,7 @@ const itemVariants = {
     visible: { opacity: 1, y: 0 }
 };
 
-export const PostActions = ({ title, pageId }) => {
+export const PostActions = ({ title, markdownPath }) => {
     const handleShare = async () => {
         try {
             await navigator.share({
@@ -38,6 +38,7 @@ export const PostActions = ({ title, pageId }) => {
             >
                 <IonIcon name='share-social-outline' className='relative top-[3px] mr-2' />공유하기
             </motion.button>
+            {markdownPath && <a className="ml-3 text-sm underline" href={markdownPath}>Markdown으로 읽기</a>}
         </motion.div>
     );
 };

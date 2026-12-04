@@ -526,5 +526,5 @@
 }
 
 .global-search-markdown code {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: ui-monospace, SFMono-Regular, Consolas, var(--emoji-font), monospace;
 }

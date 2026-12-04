@@ -24,6 +24,7 @@ export function NotionRenderer({
   rootPageId,
   rootDomain,
   darkMode,
+  semanticArticle,
   previewImages,
   forceCustomImages,
   showCollectionViewDropdown,
@@ -54,6 +55,7 @@ export function NotionRenderer({
   fullPage?: boolean
 
   darkMode?: boolean
+  semanticArticle?: boolean
   previewImages?: boolean
   forceCustomImages?: boolean
   showCollectionViewDropdown?: boolean
@@ -107,6 +109,7 @@ export function NotionRenderer({
       rootPageId={rootPageId}
       rootDomain={rootDomain}
       darkMode={darkMode}
+      semanticArticle={semanticArticle}
       previewImages={previewImages}
       forceCustomImages={forceCustomImages}
       showCollectionViewDropdown={showCollectionViewDropdown}
@@ -139,7 +142,7 @@ export function NotionBlockRenderer({
   hideBlockId?: boolean
   level?: number
 }) {
-  const { recordMap } = useNotionContext()
+  const { recordMap, semanticArticle } = useNotionContext()
   const id = blockId || Object.keys(recordMap.block)[0]!
   const block = getBlockValue(recordMap.block[id])
 
@@ -151,9 +154,16 @@ export function NotionBlockRenderer({
     return null
   }
 
+  const children = semanticArticle ? block.content?.filter((childId) => {
+    const entry = recordMap.block[childId]
+    const child = getBlockValue(entry)
+    return child?.id === childId && child.parent_table === 'block' &&
+      child.parent_id === id && child.alive !== false && entry?.role !== 'none'
+  }) : block.content
+
   return (
     <Block key={id} level={level} block={block} {...props}>
-      {block?.content?.map((contentBlockId) => (
+      {children?.map((contentBlockId) => (
         <NotionBlockRenderer
           key={contentBlockId}
           blockId={contentBlockId}

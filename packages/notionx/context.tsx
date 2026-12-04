@@ -28,6 +28,7 @@ export interface NotionContext {
 
   fullPage: boolean
   darkMode: boolean
+  semanticArticle: boolean
   previewImages: boolean
   forceCustomImages: boolean
   showCollectionViewDropdown: boolean
@@ -58,6 +59,7 @@ export interface PartialNotionContext {
 
   fullPage?: boolean
   darkMode?: boolean
+  semanticArticle?: boolean
   previewImages?: boolean
   forceCustomImages?: boolean
   showCollectionViewDropdown?: boolean
@@ -165,6 +167,7 @@ const defaultNotionContext: NotionContext = {
 
   fullPage: false,
   darkMode: false,
+  semanticArticle: false,
   previewImages: false,
   forceCustomImages: false,
   showCollectionViewDropdown: true,

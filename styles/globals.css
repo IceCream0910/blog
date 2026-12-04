@@ -84,6 +84,7 @@
   --foreground: #171717;
   --body-text: #30343b;
   --body-line-height: 1.8;
+  --site-header-height: 70px;
   --foreground-transparent: #17171780;
   --blur: #f2f4fe40;
   --secondary: #f2f3f7;
@@ -170,13 +171,39 @@
   --date-text: #6b7280;
 }
 
+:root {
+  --emoji-font: "Tossface", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Segoe UI Symbol";
+  --blog-font: "NanumSquareNeo", "Tossface", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", var(--emoji-font), sans-serif;
+}
+
+.tossface {
+  font-family: var(--emoji-font), sans-serif;
+}
+
+.article-card-icon {
+  container-type: inline-size;
+  filter: grayscale(1) brightness(.8) contrast(1.1);
+  opacity: .5;
+  transition: filter 150ms ease, opacity 150ms ease;
+}
+
+article > a:is(:hover, :focus-visible) .article-card-icon {
+  filter: none;
+  opacity: 1;
+}
+
+.article-card-emoji {
+  font-size: 80cqw;
+}
+
 body {
   color: var(--foreground);
   background: var(--background);
-  font-family: "NanumSquareNeo", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", sans-serif;
+  font-family: var(--blog-font);
 }
 
-main {
+main,
+:where(.notion-article-content) {
   max-width: var(--max-width);
   margin: 0 auto;
   padding: 1.2rem;
@@ -190,7 +217,7 @@ main {
 
 header.site-header {
   width: 100%;
-  height: 70px;
+  height: var(--site-header-height);
   position: fixed;
   top: 0;
   left: 0;
@@ -489,6 +516,10 @@ header.header-menu-open {
   margin-inline: auto;
 }
 
+.post-reading-layout .blur-text {
+  overflow-wrap: anywhere;
+}
+
 .post-reading-layout .post-narration-content .notion .custom-content {
   max-width: 760px;
 }
@@ -501,6 +532,19 @@ header.header-menu-open {
 .post-reading-layout .post-narration-content .notion-asset-wrapper {
   min-width: 0;
   max-width: 100%;
+}
+
+.post-reading-layout .notion-collection {
+  max-width: 100%;
+}
+
+.post-reading-layout :is(.notion-table, .notion-board) {
+  max-width: 100% !important;
+}
+
+.post-reading-layout .notion-header-anchor {
+  top: 0;
+  scroll-margin-block-start: calc(var(--site-header-height) + 8px);
 }
 
 h1 {
@@ -561,24 +605,6 @@ code {
 
 img {
   border-radius: 10px;
-}
-
-article:hover {
-  transform: scale(1.01);
-}
-
-article:active {
-  transform: scale(0.99);
-}
-
-article #post-icon {
-  filter: grayscale(100%) brightness(80%) contrast(110%);
-  opacity: 0.5;
-}
-
-article:hover #post-icon {
-  filter: grayscale(0);
-  opacity: 1;
 }
 
 /* 게시물 상세 페이지 스타일 */

@@ -1,44 +1,22 @@
-"use client";
 import { PageHead } from "../components/PageHead";
-import Link from "next/link";
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArticleCard } from '../components/ArticleCard';
-import { getDatabase } from "../utils/get-database";
+import { getHomePosts, postCard } from "../utils/public-posts";
+import { readPrerenderedHome } from "../utils/notion-prerender-data";
+import { BLOG_ORIGIN, BLOG_TITLE, socialImageUrl } from "../utils/blog-urls";
 import IonIcon from "@reacticons/ionicons";
-import { useRouter } from 'next/router';
 import { useEffect } from 'react';
 
-export async function getStaticProps() {
-  try {
-    const data = await getDatabase("1a346171ed574b0a9c1c3f5a29b39919", {
-      sorts: [
-        {
-          property: "cwqu",
-          direction: "descending"
-        }
-      ]
-    });
-
-    return {
-      props: {
-        list: data.results,
-      },
-      revalidate: 10
-    };
-  } catch (error) {
-    console.error('Failed to fetch database:', error);
-    return {
-      props: {
-        list: [],
-      },
-      revalidate: 60
-    };
+export async function getStaticProps({ revalidateReason }) {
+  if (revalidateReason === 'build') {
+    const home = readPrerenderedHome() ?? { list: [], available: false };
+    return { props: home, revalidate: 10 };
   }
+  if (!process.env.NOTION_API_KEY) throw new Error('Blog catalog is not configured');
+  return { props: { list: (await getHomePosts()).map(postCard), available: true }, revalidate: 10 };
 }
 
-export default function Home({ list }) {
-  const router = useRouter();
-
+export default function Home({ list, available }) {
   useEffect(() => {
     const savedPosition = sessionStorage.getItem('indexScrollPosition');
     if (savedPosition) {
@@ -55,39 +33,40 @@ export default function Home({ list }) {
 
   return (
     <motion.main
-      initial={{ opacity: 0 }}
+      initial={false}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       className="container mx-auto px-4 py-8"
     >
       <PageHead
-        title="태인의 Blog"
-        url="https://blog.yuntae.in"
-        image={`${process.env.NEXT_PUBLIC_URL || 'http://localhost:3000'}/api/social-image`}
+        title={BLOG_TITLE}
+        url={`${BLOG_ORIGIN}/`}
+        image={socialImageUrl()}
+        indexable={available}
+        hasFeed={available}
       />
-
+      {!available && <p role="status">게시물 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</p>}
       <motion.h1 layoutId="page-hero" className="text-2xl text-gray-400 font-black mb-4 md:text-3xl text-balance" style={{ wordBreak: 'keep-all', overflowWrap: 'break-word' }}>
         안녕하세요, <span style={{ color: 'var(--foreground)' }}>윤태인</span>입니다.<br />
         <span style={{ color: 'var(--foreground)' }}>코드</span>, 그 사이의 <span style={{ color: 'var(--foreground)' }}>생각</span>을 기록합니다.
       </motion.h1>
-      <motion.button
-        onClick={() => window.open('https://yuntae.in', '_blank')}
+      <motion.a
+        href="https://yuntae.in"
+        target="_blank"
+        rel="noopener noreferrer"
         whileHover={{ scale: 1.02 }}
         whileTap={{ scale: 0.98 }}
-        className="text-white text-md font-extrabold py-2 px-4 rounded-2xl mb-16"
+        className="inline-block no-underline text-white text-md font-extrabold py-2 px-4 rounded-2xl mb-16"
         style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>
         About Me <IonIcon name="chevron-forward" className="relative top-1" />
-      </motion.button>
+      </motion.a>
 
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-6">
         <AnimatePresence>
           {list.map((post) => (
             <div key={post.id} className="no-underline">
-              <ArticleCard
-                post={post}
-                onClick={() => router.push(`/${post.id}`)}
-              />
+              <ArticleCard post={post} />
             </div>
           ))}
         </AnimatePresence>

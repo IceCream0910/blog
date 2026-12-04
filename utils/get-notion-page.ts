@@ -1,18 +1,60 @@
 import { NotionAPI } from 'notion-client';
 import { blockValue } from './backlink-graph';
+import { assertPublicPage, deniesRead, projectPublicRecordMap } from './public-notion-records';
 
 export function normalizeNotionRecordMap(recordMap: any, pageId: string) {
-  const root = blockValue(recordMap?.block?.[pageId]);
-  if (!root?.id || !['page', 'collection_view_page'].includes(root.type)) throw new Error(`Incomplete Notion page response: ${pageId}`);
+  assertPublicPage(recordMap, pageId);
   for (const [id, entry] of Object.entries(recordMap.block) as [string, any][]) {
-    recordMap.block[id] = { ...entry, value: blockValue(entry) };
+    const role = deniesRead(entry) ? 'none' : entry?.value?.role ?? entry?.role;
+    recordMap.block[id] = { ...(role ? { role } : {}), value: blockValue(entry) };
   }
   return recordMap;
 }
-export async function getNotionPage(pageId: string, build?: { signal: AbortSignal; beforeRequest: (signal: AbortSignal) => Promise<void> }) {
-  const notion = new NotionAPI({ apiBaseUrl: 'https://app.notion.com/api/v3' });
+type BuildRequest = { signal: AbortSignal; beforeRequest: (signal: AbortSignal) => Promise<void> };
+type PageRequest = { forMarkdown?: true; signal?: AbortSignal; onRootAttempt?: (startedAt: number) => void };
+
+// Notion's client starts walking nested chunks at the first record in the map.
+// Check the requested root before it signs assets or asks for more blocks.
+class PublicNotionAPI extends NotionAPI {
+  constructor(private readonly pageId: string, private readonly onRootAttempt?: PageRequest['onRootAttempt']) {
+    super();
+  }
+
+  async getPageRaw(pageId: string, options?: Parameters<NotionAPI['getPageRaw']>[1]) {
+    if (this.onRootAttempt) {
+      const existing = options?.ofetchOptions?.onRequest;
+      options = { ...options, ofetchOptions: { ...options?.ofetchOptions, onRequest: [
+        ...(Array.isArray(existing) ? existing : existing ? [existing] : []),
+        () => this.onRootAttempt(Date.now()),
+      ] } };
+    }
+    const response = await super.getPageRaw(pageId, options);
+    assertPublicPage(response?.recordMap, pageId);
+    const block = response.recordMap.block;
+    response.recordMap.block = { [pageId]: block[pageId], ...block };
+    return response;
+  }
+
+  async getBlocks(ids: string[], options?: Parameters<NotionAPI['getBlocks']>[1]) {
+    const response = await super.getBlocks(ids, options);
+    if (!response?.recordMap?.block || ids.some((id) => !Object.hasOwn(response.recordMap.block, id))) {
+      throw new Error('Incomplete Notion content response');
+    }
+    return response;
+  }
+
+  async addSignedUrls({ recordMap, ofetchOptions }: Parameters<NotionAPI['addSignedUrls']>[0]) {
+    const visible = projectPublicRecordMap(recordMap, this.pageId);
+    await super.addSignedUrls({ recordMap: visible, contentBlockIds: Object.keys(visible.block), ofetchOptions });
+    recordMap.signed_urls = visible.signed_urls;
+  }
+}
+
+export async function getNotionPage(pageId: string, options?: BuildRequest | PageRequest) {
+  const notion = new PublicNotionAPI(pageId, options && 'onRootAttempt' in options ? options.onRootAttempt : undefined);
   let rateLimit: { status: number; response: Response } | undefined;
-  const recordMap = await notion.getPage(pageId, build && {
+  const build = options && 'beforeRequest' in options ? options : undefined;
+  const request = build ? {
     concurrency: 1,
     throwOnCollectionErrors: true,
     ofetchOptions: {
@@ -24,9 +66,14 @@ export async function getNotionPage(pageId: string, build?: { signal: AbortSigna
         if (response.status === 429 || response.status === 529) rateLimit = { status: response.status, response };
       },
     },
-  });
+  } : options && 'forMarkdown' in options && options.forMarkdown ? {
+    fetchCollections: false,
+    signFileUrls: false,
+    ofetchOptions: { retry: 0, signal: options.signal ?? AbortSignal.timeout(10_000) },
+  } : { ofetchOptions: { signal: AbortSignal.timeout(15_000) } };
+  const recordMap = await notion.getPage(pageId, request);
   if (rateLimit) throw Object.assign(new Error('Notion rate limit'), rateLimit);
-  return normalizeNotionRecordMap(recordMap, pageId);
+  return projectPublicRecordMap(normalizeNotionRecordMap(recordMap, pageId), pageId);
 }
 export function isNotionNotFound(error: any) {
   return (error?.statusCode || error?.status || error?.response?.status) === 404 || error?.code === 'object_not_found';

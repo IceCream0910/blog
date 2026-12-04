@@ -5,6 +5,7 @@ import { useNotionContext } from "../../packages/notionx/context";
 import { Code as StandardCode } from "../../utils/notion-components";
 import { getInteractiveSource, parseInteractiveBlock } from "./parser";
 import { Frame } from "./sdk";
+import { describeInteractive } from "./static-representation";
 
 const Loading = () => <p className="viz-status" role="status">시각화를 불러오는 중이에요.</p>;
 const ChartView = dynamic(() => import("./ChartView"), { ssr: false, loading: Loading });
@@ -22,10 +23,31 @@ class BlockBoundary extends React.Component<{ children: React.ReactNode }, { fai
   render() { return this.state.failed ? <ErrorMessage /> : this.props.children; }
 }
 
-export function InteractiveCode({ block }: ComponentProps<typeof StandardCode>) {
+export function InteractiveCode({ block, staticPreview = false }: ComponentProps<typeof StandardCode> & { staticPreview?: boolean }) {
   const { darkMode } = useNotionContext();
   const spec = parseInteractiveBlock(block);
+  const [hydrated, setHydrated] = React.useState(false);
+  const showPreview = staticPreview && (spec?.kind === "chart" || spec?.kind === "react");
+  React.useEffect(() => {
+    if (showPreview) setHydrated(true);
+  }, [showPreview]);
   if (!spec) return <StandardCode block={block} />;
+  if (showPreview && !hydrated) {
+    const { title, table } = describeInteractive(spec);
+    return <div className="blog-viz" data-viz-kind={spec.kind}>
+      <Frame title={title}>
+        {table ? <div className="overflow-x-auto">
+          <table>
+            <caption>{`차트 데이터 (${table.rows.length}/${table.total}행)`}</caption>
+            <thead><tr>{table.fields.map((field) => <th key={field} scope="col">{field}</th>)}</tr></thead>
+            <tbody>{table.rows.map((row, rowIndex) => <tr key={rowIndex}>
+              {row.map((cell, index) => <td key={table.fields[index]}>{cell}</td>)}
+            </tr>)}</tbody>
+          </table>
+        </div> : <p className="viz-status">JavaScript를 켜면 인터랙티브 콘텐츠를 볼 수 있어요.</p>}
+      </Frame>
+    </div>;
+  }
   let content: React.ReactNode;
   switch (spec.kind) {
     case "invalid": content = <ErrorMessage />; break;

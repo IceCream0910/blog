@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
 Disallow: /api/*
+Allow: /api/social-image
 
 Sitemap: https://blog.yuntae.in/sitemap.xml

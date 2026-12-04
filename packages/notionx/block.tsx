@@ -63,6 +63,7 @@ export function Block(props: BlockProps) {
     components,
     fullPage,
     darkMode,
+    semanticArticle,
     recordMap,
     mapPageUrl,
     mapImageUrl,
@@ -257,10 +258,12 @@ export function Block(props: BlockProps) {
             </div>
           )
         } else {
+          const Content = semanticArticle ? 'div' : 'main'
           return (
-            <main
+            <Content
               className={cs(
                 'notion',
+                semanticArticle && 'notion-article-content',
                 darkMode ? 'dark-mode' : 'light-mode',
                 'notion-page',
                 page_full_width && 'notion-full-width',
@@ -298,7 +301,7 @@ export function Block(props: BlockProps) {
               </div>
 
               {pageFooter}
-            </main>
+            </Content>
           )
         }
       } else {
@@ -371,7 +374,7 @@ export function Block(props: BlockProps) {
 
       const innerHeader = (
         <span>
-          <div id={id} className='notion-header-anchor' />
+          <span id={id} className='notion-header-anchor' />
           {!block.format?.toggleable && (
             <a className='notion-hash-link' href={`#${id}`} title={title}>
               <LinkIcon />
@@ -433,6 +436,7 @@ export function Block(props: BlockProps) {
       }
 
       const blockColor = block.format?.block_color
+      const text = block.properties?.title && <Text value={block.properties.title} block={block} />
 
       return (
         <div
@@ -442,9 +446,7 @@ export function Block(props: BlockProps) {
             blockId
           )}
         >
-          {block.properties?.title && (
-            <Text value={block.properties.title} block={block} />
-          )}
+          {text && (semanticArticle ? <p className='notion-article-paragraph'>{text}</p> : text)}
 
           {children && <div className='notion-text-children'>{children}</div>}
         </div>

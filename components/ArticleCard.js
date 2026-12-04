@@ -1,23 +1,28 @@
-import { motion, useAnimation } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { useState, useContext } from 'react';
+import { useRouter } from 'next/router';
 import { currentPostContext } from '../pages/_app';
 
-export const ArticleCard = ({ post, onClick }) => {
-    const controls = useAnimation();
+export const ArticleCard = ({ post }) => {
+    const router = useRouter();
     const [isAnimating, setIsAnimating] = useState(false);
     const { setTitle, setPostId } = useContext(currentPostContext);
+    const href = `/${post.id}`;
 
     const handleClick = (e) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
         if (isAnimating) return;
-        const articleTitle = post.properties.이름.title[0]?.plain_text;
-        if (articleTitle) {
-            setTitle(articleTitle);
-            setPostId(post.id);
-        }
+        setTitle(post.title);
+        setPostId(post.id);
         setIsAnimating(true);
         setTimeout(() => {
-            if (onClick) onClick();
+            router.push(href).then((navigated) => {
+                if (!navigated) setIsAnimating(false);
+            }).catch((error) => {
+                if (error.cancelled) setIsAnimating(false);
+                else window.location.assign(href);
+            });
         }, 700);
     };
 
@@ -49,113 +54,124 @@ export const ArticleCard = ({ post, onClick }) => {
                     }}
                     className="shimmering w-fit text-3xl md:text-5xl font-black mt-2"
                 >
-                    {post.properties.이름.title[0]?.plain_text}
+                    {post.title}
                 </motion.h2>
             </motion.div>
         );
     }
 
     return (
-        <motion.article
-            layoutId={`container-${post.id}`}
-            onClick={handleClick}
-            style={{
-                background: 'var(--card-bg)',
-                position: 'relative',
-            }}
-            className="rounded-3xl overflow-hidden hover:shadow-lg transition-all ease-in cursor-pointer aspect-none flex flex-col p-6 md:aspect-square"
-            whileHover={{ scale: 1.01 }}
-            whileTap={{ scale: 0.99 }}
-            exit={{
-                scale: 1,
-                filter: "blur(0px)",
-                transition: { duration: 0.3 }
-            }}
-        >
-            <motion.div
-                layoutId={`cover-${post.id}`}
+        <article>
+            <motion.a
+                href={href}
+                aria-labelledby={`card-title-${post.id}`}
+                layoutId={`container-${post.id}`}
+                onClick={handleClick}
                 style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    backgroundImage: `url(${post.cover && (post.cover.file?.url || post.cover.external?.url || '')})`,
-                    backgroundSize: 'cover',
-                    backgroundPosition: 'center center',
-                    opacity: 0.1,
-                    transition: 'opacity 0.3s ease',
+                    background: 'var(--card-bg)',
+                    position: 'relative',
                 }}
-                className="hover:display-none"
-            />
-
-            <motion.div className="relative z-10 flex flex-col h-full">
+                className="no-underline rounded-3xl overflow-hidden hover:shadow-lg transition-all ease-in cursor-pointer aspect-none flex flex-col p-6 md:aspect-square"
+                whileHover={{ scale: 1.01 }}
+                whileTap={{ scale: 0.99 }}
+                exit={{
+                    scale: 1,
+                    filter: "blur(0px)",
+                    transition: { duration: 0.3 }
+                }}
+            >
                 <motion.div
-                    layoutId={`category-${post.id}`}
-                    className="flex items-center gap-2 mb-4 font-bold"
-                >
-                    <span
-                        style={{
-                            color: post.properties.카테고리.select?.name.includes('스터디')
-                                ? 'var(--category-text-1)'
-                                : post.properties.카테고리.select?.name.includes('프로젝트')
-                                    ? 'var(--category-text-2)'
-                                    : 'var(--category-text-3)',
-                        }}
-                        className="text-xs"
-                    >
-                        <span>{post.properties.카테고리.select?.name}</span>
-
-                        &nbsp;&nbsp;
-                        {post.properties.태그.multi_select.map((tag) => (
-                            <span
-                                key={tag.id}
-                                style={{
-                                    color: 'var(--tag-text)',
-                                    opacity: .7
-                                }}
-                                className="text-xs"
-                            >
-                                #{tag.name}&nbsp;
-                            </span>
-                        ))}
-                    </span>
-                </motion.div>
-
-                <motion.h2
-                    layoutId={`title-${post.id}`}
+                    layoutId={`cover-${post.id}`}
                     style={{
-                        color: 'var(--foreground)',
-                        wordBreak: 'keep-all',
-                        overflowWrap: 'break-word',
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        backgroundImage: `url(${post.cover && (post.cover.file?.url || post.cover.external?.url || '')})`,
+                        backgroundSize: 'cover',
+                        backgroundPosition: 'center center',
+                        opacity: 0.1,
+                        transition: 'opacity 0.3s ease',
                     }}
-                    className="text-xl md:text-2xl font-black m-0 w-2/3 h-full mb-3"
-                >
-                    {post.properties.이름.title[0]?.plain_text}
-                </motion.h2>
+                    className="hover:display-none"
+                />
 
-                <motion.span
-                    layoutId={`date-${post.id}`}
-                    style={{ color: 'var(--date-text)' }}
-                    className="text-xs mt-auto font-bold"
-                >
-                    {new Date(post.properties.작성일.date?.start).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}
-                </motion.span>
-
-                {post.icon && (
+                <motion.div className="relative z-10 flex flex-col h-full">
                     <motion.div
-                        layoutId={`icon-${post.id}`}
-                        className="absolute bottom-0 right-0 w-1/5 md:w-2/5"
+                        layoutId={`category-${post.id}`}
+                        className="flex items-center gap-2 mb-4 font-bold"
                     >
-                        <img
-                            src={(post.icon.icon?.name && post.icon.icon?.color) ? `https://www.notion.so/icons/${post.icon.icon.name}_${post.icon.icon.color}.svg` : (post.icon.emoji || post.icon.file?.url || post.icon.external?.url)}
-                            alt="Post icon"
-                            id="post-icon"
-                            className="w-full rounded-none aspect-square grayscale transition-all ease-in"
-                        />
+                        <span
+                            style={{
+                                color: post.category.includes('스터디')
+                                    ? 'var(--category-text-1)'
+                                    : post.category.includes('프로젝트')
+                                        ? 'var(--category-text-2)'
+                                        : 'var(--category-text-3)',
+                            }}
+                            className="text-xs"
+                        >
+                            <span>{post.category}</span>
+
+                            &nbsp;&nbsp;
+                            {post.tags.map((tag) => (
+                                <span
+                                    key={tag}
+                                    style={{
+                                        color: 'var(--tag-text)',
+                                        opacity: .7
+                                    }}
+                                    className="text-xs"
+                                >
+                                    #{tag}&nbsp;
+                                </span>
+                            ))}
+                        </span>
                     </motion.div>
-                )}
-            </motion.div>
-        </motion.article>
+
+                    <motion.h2
+                        id={`card-title-${post.id}`}
+                        layoutId={`title-${post.id}`}
+                        style={{
+                            color: 'var(--foreground)',
+                            wordBreak: 'keep-all',
+                            overflowWrap: 'break-word',
+                        }}
+                        className="text-xl md:text-2xl font-black m-0 w-2/3 h-full mb-3"
+                    >
+                        {post.title}
+                    </motion.h2>
+
+                    {post.published && <motion.time
+                        layoutId={`date-${post.id}`}
+                        dateTime={post.published}
+                        style={{ color: 'var(--date-text)' }}
+                        className="text-xs mt-auto font-bold"
+                    >
+                        {new Date(post.published).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}
+                    </motion.time>}
+
+                    {post.icon && (
+                        <motion.div
+                            layoutId={`icon-${post.id}`}
+                            className="article-card-icon absolute bottom-0 right-0 w-1/5 md:w-2/5"
+                        >
+                            {post.icon.emoji ? (
+                                <span aria-hidden="true" className="article-card-emoji tossface grid w-full aspect-square place-items-center leading-none">
+                                    {post.icon.emoji}
+                                </span>
+                            ) : (
+                                <img
+                                    src={(post.icon.icon?.name && post.icon.icon?.color) ? `https://www.notion.so/icons/${post.icon.icon.name}_${post.icon.icon.color}.svg` : (post.icon.file?.url || post.icon.external?.url)}
+                                    alt=""
+                                    className="w-full rounded-none aspect-square"
+                                />
+                            )}
+                        </motion.div>
+                    )}
+                </motion.div>
+            </motion.a>
+        </article>
     );
 };

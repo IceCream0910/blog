@@ -30,6 +30,7 @@ export default function Document() {
     <Html lang="ko">
       <Head>
         <meta name="color-scheme" content="light dark" />
+        <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/toss/tossface@v1.6/dist/tossface.css" />
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </Head>
       <body>

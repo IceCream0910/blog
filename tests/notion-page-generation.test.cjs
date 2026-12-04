@@ -7,6 +7,8 @@ const { normalizeNotionRecordMap, isNotionNotFound } = require('../utils/get-not
 const { notionPrerenderPaths, readPrerenderedNotionPage } = require('../utils/notion-prerender-data.ts');
 const { drainNotionPrerenderQueue } = require('../utils/notion-prerender-queue.ts');
 const { fetchNotionJson } = require('../utils/notion-fetch.ts');
+const { getDatabase } = require('../utils/get-database.ts');
+const { legacyPageId } = require('../utils/blog-urls.ts');
 const id = '3fdfc9b9-3eca-8041-b98c-ca653f320b1c';
 
 test('missing titles and nested recordMap values remain valid; incomplete responses are errors, not cached 404s', () => {
@@ -34,7 +36,7 @@ function pageFunctions(path, getNotionPage) {
   const source = ts.createSourceFile(path, fs.readFileSync(path,'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   const printer = ts.createPrinter();
   const code = source.statements.filter(node => ts.isFunctionDeclaration(node) && ['getStaticPaths','getStaticProps'].includes(node.name?.text)).map(node => printer.printNode(ts.EmitHint.Unspecified,node,source).replace(/^export\s+/, '')).join('\n');
-  return new Function('notionPrerenderPaths','readPrerenderedNotionPage','getNotionPage','isNotionNotFound','manageSummary','extractTextFromRecordMap','console',code+'\nreturn {getStaticPaths,getStaticProps};')(notionPrerenderPaths,readPrerenderedNotionPage,getNotionPage,isNotionNotFound,async()=>null,()=>'',{error(){}});
+  return new Function('notionPrerenderPaths','readPrerenderedNotionPage','getNotionPage','isNotionNotFound','legacyPageId','manageSummary','extractTextFromRecordMap','revokeBlogPost','getBlogIsrCache','console',code+'\nreturn {getStaticPaths,getStaticProps};')(notionPrerenderPaths,readPrerenderedNotionPage,getNotionPage,isNotionNotFound,legacyPageId,async()=>null,()=>'',()=>{},()=>undefined, {error(){}});
 }
 test('both page loaders use prepared posts and retain blocking fallback for skipped posts', async (t) => {
   const previous = process.env.NOTION_PRERENDER_DIR;
@@ -108,4 +110,43 @@ test('database 429 respects Retry-After, bounds retries, and never retries auth 
       assert.equal(calls,1);
     }
   } finally { global.fetch=original; }
+});
+
+test('a throttled catalog tail discards the old prefix and timestamps rows from their successful pages', async () => {
+  const originalFetch = global.fetch;
+  const originalRandom = Math.random;
+  const originalNow = Date.now;
+  const cursors = [];
+  let time = 100;
+  Math.random = () => 0;
+  Date.now = () => time;
+  global.fetch = async (_url, options) => {
+    const cursor = JSON.parse(options.body).start_cursor ?? null;
+    cursors.push(cursor);
+    time += 100;
+    if (cursors.length === 2) return Response.json({}, { status: 429, headers: { 'retry-after': '0' } });
+    if (!cursor) return Response.json({
+      results: [{ id: cursors.length === 1 ? 'old-prefix' : 'new-prefix' }],
+      has_more: true, next_cursor: 'tail',
+    });
+    return Response.json({ results: [{ id: 'tail' }], has_more: false });
+  };
+  try {
+    const catalog = await getDatabase('fixture', {}, undefined, { restartOnThrottle: true });
+    assert.deepEqual(cursors, [null, 'tail', null, 'tail']);
+    assert.deepEqual(catalog.results.map(({ id }) => id), ['new-prefix', 'tail']);
+    assert.equal(catalog.startedAt, 300);
+    assert.deepEqual(catalog.results.map((row) => catalog.rowStartedAt.get(row)), [300, 400]);
+
+    cursors.length = 0;
+    const ordinary = await getDatabase('fixture');
+    assert.deepEqual(cursors, [null, 'tail', 'tail']);
+    assert.deepEqual(ordinary.results.map(({ id }) => id), ['old-prefix', 'tail']);
+    global.fetch = async () => Response.json({ results: [] });
+    await assert.rejects(getDatabase('fixture', {}, undefined, { restartOnThrottle: true }), /Incomplete/);
+  } finally {
+    global.fetch = originalFetch;
+    Math.random = originalRandom;
+    Date.now = originalNow;
+  }
 });

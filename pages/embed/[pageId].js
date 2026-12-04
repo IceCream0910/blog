@@ -170,6 +170,7 @@ export default function Page({ pageId, recordMap }) {
     return (
         <div className="blog-embed custom-content">
             <NotionRenderer
+                blockId={pageId}
                 recordMap={recordMap}
                 components={{
                     Code,
