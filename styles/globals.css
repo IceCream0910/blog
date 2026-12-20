@@ -629,3 +629,19 @@ img {
   color: var(--date-text);
   margin-bottom: 1rem;
 }
+
+.post-intro-title {
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  width: min(86vw, 1100px);
+  font-size: clamp(2rem, 4.2vw, 4rem);
+  line-height: 1.28;
+  text-wrap: balance;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  background: linear-gradient(105deg, var(--foreground) 36%, var(--primary) 49%, var(--foreground) 62%) 100% 0 / 300% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}

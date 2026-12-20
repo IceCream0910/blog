@@ -12,7 +12,7 @@ import '../styles/post-narration.css'
 import { Header } from "../components/Header";
 import { useRouter } from 'next/router';
 import Head from "next/head";
-import { PostTransition } from "../components/PostTransition";
+import { usePostTransition } from "../components/PostTransition";
 import { MotionConfig } from 'framer-motion';
 
 import { ThemeProvider } from "../hooks/useDarkMode";
@@ -20,6 +20,7 @@ import { SearchProvider } from "../components/Search/SearchProvider";
 
 export default function App({ Component, pageProps }) {
   const router = useRouter();
+  const postTransition = usePostTransition(Component);
   useEffect(() => {
     if ('scrollRestoration' in window.history) {
       window.history.scrollRestoration = 'manual';
@@ -32,7 +33,7 @@ export default function App({ Component, pageProps }) {
       <MotionConfig reducedMotion="user">
         <SearchProvider>
           <Component {...pageProps} key={router.pathname === '/forest' ? router.pathname : router.asPath} />
-          <PostTransition />
+          {postTransition}
           {router.pathname !== '/graph' && <Header />}
         </SearchProvider>
       </MotionConfig>

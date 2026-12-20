@@ -40,7 +40,7 @@ export const PostHeader = ({ pageId, contentRef, title, category, tags, date, re
             <motion.h1
                 data-post-heading={pageId.replaceAll('-', '')}
                 variants={itemVariants}
-                className="mt-2 mb-0 text-3xl font-black text-balance [overflow-wrap:anywhere]"
+                className="mt-2 mb-0 text-3xl font-black text-balance break-keep [overflow-wrap:anywhere]"
             >
                 {title}
             </motion.h1>
