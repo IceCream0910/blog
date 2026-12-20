@@ -1,5 +1,4 @@
 import { motion } from 'framer-motion';
-import BlurText from "../BlurText";
 import AISummary from "./AISummary";
 import { PostNarrationPlayer } from './PostNarrationPlayer'
 
@@ -39,18 +38,11 @@ export const PostHeader = ({ pageId, contentRef, title, category, tags, date, re
             </motion.div>
 
             <motion.h1
-                layoutId={`title-${title}`}
+                data-post-heading={pageId.replaceAll('-', '')}
                 variants={itemVariants}
-                className="mt-2 mb-0"
+                className="mt-2 mb-0 text-3xl font-black text-balance [overflow-wrap:anywhere]"
             >
-                <BlurText
-                    text={title}
-                    delay={50}
-                    animateBy="words"
-                    direction="bottom"
-                    initiallyVisible
-                    className="text-3xl font-black m-0"
-                />
+                {title}
             </motion.h1>
 
             <motion.span

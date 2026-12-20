@@ -114,8 +114,8 @@ export const Header: React.FC = () => {
                                         className="header-theme-dropdown"
                                         initial={{ opacity: 0, scale: 0.95, y: -6 }}
                                         animate={{ opacity: 1, scale: 1, y: 0 }}
-                                        exit={{ opacity: 0, scale: 0.95, y: -6 }}
-                                        transition={{ duration: 0.15 }}
+                                        exit={{ opacity: 0, scale: 0.97, y: -4, transition: { duration: .12, ease: "easeIn" } }}
+                                        transition={{ duration: .2, ease: [.22, 1, .36, 1] }}
                                     >
                                         <button
                                             type="button"
@@ -155,7 +155,7 @@ export const Header: React.FC = () => {
             {mounted && createPortal(
                 <AnimatePresence>
                     {showMenu && (
-                        <motion.div className="mobile-menu" role="dialog" aria-modal="true" aria-label="주요 메뉴" exit={{ opacity: 0, transition: { duration: 0.25 } }}>
+                        <motion.div className="mobile-menu" role="dialog" aria-modal="true" aria-label="주요 메뉴" exit={{ opacity: 0, transition: { duration: 0.18 } }}>
                             <motion.button
                                 type="button"
                                 className="mobile-menu-backdrop no-blur"
@@ -164,15 +164,15 @@ export const Header: React.FC = () => {
                                 initial={{ opacity: 0 }}
                                 animate={{ opacity: 1 }}
                                 exit={{ opacity: 0 }}
-                                transition={{ duration: 0.25 }}
+                                transition={{ duration: 0.18 }}
                             />
                             <motion.div
                                 className="mobile-menu-panel"
                                 style={{ width: '60%', top: "-25px" }}
-                                initial={{ opacity: 0, scale: 0.5, x: "-45%", y: -18 }}
+                                initial={{ opacity: 0, scale: 0.68, x: "-35%", y: -10 }}
                                 animate={{ opacity: 1, scale: 0.75, x: "-35%", y: 0 }}
-                                exit={{ opacity: 0, scale: 0.5, x: "-35%", y: -18 }}
-                                transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                                exit={{ opacity: 0, scale: 0.7, x: "-35%", y: -6, transition: { duration: .15, ease: [.4, 0, 1, 1] } }}
+                                transition={{ duration: .26, ease: [.22, 1, .36, 1] }}
                             >
                                 <nav className="mobile-menu-options" aria-label="모바일 주요 메뉴">
                                     {navigation.map((item) => {

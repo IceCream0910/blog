@@ -1,10 +1,11 @@
 import { PageHead } from "../components/PageHead";
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { ArticleCard } from '../components/ArticleCard';
 import { getHomePosts, postCard } from "../utils/public-posts";
 import { readPrerenderedHome } from "../utils/notion-prerender-data";
 import { BLOG_ORIGIN, BLOG_TITLE, socialImageUrl } from "../utils/blog-urls";
 import IonIcon from "@reacticons/ionicons";
+import Router from 'next/router';
 import { useEffect } from 'react';
 
 export async function getStaticProps({ revalidateReason }) {
@@ -18,17 +19,11 @@ export async function getStaticProps({ revalidateReason }) {
 
 export default function Home({ list, available }) {
   useEffect(() => {
-    const savedPosition = sessionStorage.getItem('indexScrollPosition');
-    if (savedPosition) {
-      window.scrollTo(0, parseInt(savedPosition, 10));
-    }
-    const handleScroll = () => {
-      if (window.scrollY !== 0) {
-        sessionStorage.setItem('indexScrollPosition', window.scrollY);
-      }
+    const savePosition = () => {
+      try { sessionStorage.setItem('indexScrollPosition', String(window.scrollY)); } catch {}
     };
-    window.addEventListener('scroll', handleScroll);
-    return () => window.removeEventListener('scroll', handleScroll);
+    Router.events.on('routeChangeStart', savePosition);
+    return () => Router.events.off('routeChangeStart', savePosition);
   }, []);
 
   return (
@@ -46,7 +41,7 @@ export default function Home({ list, available }) {
         hasFeed={available}
       />
       {!available && <p role="status">게시물 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</p>}
-      <motion.h1 layoutId="page-hero" className="text-2xl text-gray-400 font-black mb-4 md:text-3xl text-balance" style={{ wordBreak: 'keep-all', overflowWrap: 'break-word' }}>
+      <motion.h1 className="text-2xl text-gray-400 font-black mb-4 md:text-3xl text-balance" style={{ wordBreak: 'keep-all', overflowWrap: 'break-word' }}>
         안녕하세요, <span style={{ color: 'var(--foreground)' }}>윤태인</span>입니다.<br />
         <span style={{ color: 'var(--foreground)' }}>코드</span>, 그 사이의 <span style={{ color: 'var(--foreground)' }}>생각</span>을 기록합니다.
       </motion.h1>
@@ -63,13 +58,11 @@ export default function Home({ list, available }) {
 
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-6">
-        <AnimatePresence>
           {list.map((post) => (
             <div key={post.id} className="no-underline">
               <ArticleCard post={post} />
             </div>
           ))}
-        </AnimatePresence>
       </div>
     </motion.main>
   );
