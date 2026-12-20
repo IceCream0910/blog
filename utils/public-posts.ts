@@ -2,7 +2,7 @@ import { NotionAPI } from 'notion-client';
 import { blockValue } from './backlink-graph';
 import { notionId } from './blog-urls';
 import { getDatabase } from './get-database';
-import { getNotionPage, isNotionNotFound } from './get-notion-page';
+import { getPublicPageRoot, isNotionNotFound } from './get-notion-page';
 import { hasReadRole } from './public-notion-records';
 import { catalogCache, catalogDenies, isKnownCatalogId, rememberCatalogDenial, rememberCatalogMembership } from './blog-catalog-observations';
 
@@ -251,7 +251,7 @@ async function verifySlice(rows: CatalogEntry[]) {
       const id = entry.post.id;
       const bodyStartedAt = Date.now();
       try {
-        const recordMap = await getNotionPage(id, { forMarkdown: true, signal });
+        const recordMap = await getPublicPageRoot(id, signal);
         if (!hasReadRole(recordMap.block[id])) throw new Error('Unverified public Notion page role');
         if (isBlogRoot(recordMap, id, collectionId)) return entry;
       } catch (error) {

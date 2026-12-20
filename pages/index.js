@@ -10,10 +10,10 @@ import { useEffect } from 'react';
 export async function getStaticProps({ revalidateReason }) {
   if (revalidateReason === 'build') {
     const home = readPrerenderedHome() ?? { list: [], available: false };
-    return { props: home, revalidate: 10 };
+    return { props: home, revalidate: home.available ? 60 : 10 };
   }
   if (!process.env.NOTION_API_KEY) throw new Error('Blog catalog is not configured');
-  return { props: { list: (await getHomePosts()).map(postCard), available: true }, revalidate: 10 };
+  return { props: { list: (await getHomePosts()).map(postCard), available: true }, revalidate: 60 };
 }
 
 export default function Home({ list, available }) {

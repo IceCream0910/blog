@@ -1,3 +1,4 @@
+import { retryAfterMs } from './notion-prerender-queue';
 import { NotionAPI } from 'notion-client';
 import { blockValue } from './backlink-graph';
 import { assertPublicPage, deniesRead, projectPublicRecordMap } from './public-notion-records';
@@ -13,10 +14,39 @@ export function normalizeNotionRecordMap(recordMap: any, pageId: string) {
 type BuildRequest = { signal: AbortSignal; beforeRequest: (signal: AbortSignal) => Promise<void> };
 type PageRequest = { forMarkdown?: true; signal?: AbortSignal; onRootAttempt?: (startedAt: number) => void };
 
+// Runtime requests share a cooldown within this worker. Builds have their own queue.
+let blockedUntil = 0;
+async function loadChunk<T>(request: () => Promise<T>): Promise<T> {
+  if (Date.now() < blockedUntil) {
+    throw Object.assign(new Error('Notion loadPageChunk cooldown'), { status: 429 });
+  }
+  try {
+    return await request();
+  } catch (error) {
+    const status = error?.response?.status ?? error?.statusCode ?? error?.status;
+    if (status === 429 || status === 529) {
+      const now = Date.now();
+      const delay = retryAfterMs(error.response?.headers?.get('retry-after'), now);
+      blockedUntil = Math.max(blockedUntil, now + (delay || 10_000));
+    }
+    throw error;
+  }
+}
+
+// Check the anonymous page endpoint even when the database lists the row.
+// A readable database block alone does not prove the page is public.
+export async function getPublicPageRoot(id: string, signal: AbortSignal) {
+  const { recordMap } = await loadChunk(() => new NotionAPI().getPageRaw(id, {
+    chunkLimit: 1, ofetchOptions: { signal, retry: 0 },
+  }));
+  assertPublicPage(recordMap, id);
+  return recordMap;
+}
+
 // Notion's client starts walking nested chunks at the first record in the map.
 // Check the requested root before it signs assets or asks for more blocks.
 class PublicNotionAPI extends NotionAPI {
-  constructor(private readonly pageId: string, private readonly onRootAttempt?: PageRequest['onRootAttempt']) {
+  constructor(private readonly pageId: string, private readonly build: boolean, private readonly onRootAttempt?: PageRequest['onRootAttempt']) {
     super();
   }
 
@@ -28,7 +58,8 @@ class PublicNotionAPI extends NotionAPI {
         () => this.onRootAttempt(Date.now()),
       ] } };
     }
-    const response = await super.getPageRaw(pageId, options);
+    const request = () => super.getPageRaw(pageId, options);
+    const response = await (this.build ? request() : loadChunk(request));
     assertPublicPage(response?.recordMap, pageId);
     const block = response.recordMap.block;
     response.recordMap.block = { [pageId]: block[pageId], ...block };
@@ -51,7 +82,7 @@ class PublicNotionAPI extends NotionAPI {
 }
 
 export async function getNotionPage(pageId: string, options?: BuildRequest | PageRequest) {
-  const notion = new PublicNotionAPI(pageId, options && 'onRootAttempt' in options ? options.onRootAttempt : undefined);
+  const notion = new PublicNotionAPI(pageId, !!options && 'beforeRequest' in options, options && 'onRootAttempt' in options ? options.onRootAttempt : undefined);
   let rateLimit: { status: number; response: Response } | undefined;
   const build = options && 'beforeRequest' in options ? options : undefined;
   const request = build ? {
@@ -70,7 +101,7 @@ export async function getNotionPage(pageId: string, options?: BuildRequest | Pag
     fetchCollections: false,
     signFileUrls: false,
     ofetchOptions: { retry: 0, signal: options.signal ?? AbortSignal.timeout(10_000) },
-  } : { ofetchOptions: { signal: AbortSignal.timeout(15_000) } };
+  } : { ofetchOptions: { retry: 0, signal: AbortSignal.timeout(15_000) } };
   const recordMap = await notion.getPage(pageId, request);
   if (rateLimit) throw Object.assign(new Error('Notion rate limit'), rateLimit);
   return projectPublicRecordMap(normalizeNotionRecordMap(recordMap, pageId), pageId);

@@ -310,3 +310,31 @@ test('sitemap slices are independently bounded and fail on unresolved bodies', a
     else process.env.NOTION_API_KEY = previousKey;
   }
 });
+
+test('anonymous list probes request one block and honor loadPageChunk Retry-After across pages', async () => {
+  const { getPublicPageRoot, getNotionPage } = require('../utils/get-notion-page.ts');
+  const original = global.fetch;
+  const realNow = Date.now;
+  let calls = 0;
+  let now = realNow() - 120_000;
+  Date.now = () => now;
+  global.fetch = async (url, options) => {
+    assert.ok(url.endsWith('/loadPageChunk'));
+    assert.equal(JSON.parse(options.body).limit, 1);
+    if (++calls === 1) return Response.json({}, { status: 429, headers: { 'Retry-After': '30' } });
+    return Response.json({ recordMap: { block: fixture.roots } });
+  };
+  try {
+    const signal = AbortSignal.timeout(2000);
+    await assert.rejects(getPublicPageRoot(fixture.post, signal), /429/);
+    now += 29_999;
+    await assert.rejects(getNotionPage(fixture.fallback), { status: 429 });
+    assert.equal(calls, 1);
+    now++;
+    await getPublicPageRoot(fixture.fallback, signal);
+    assert.equal(calls, 2);
+  } finally {
+    global.fetch = original;
+    Date.now = realNow;
+  }
+});
