@@ -36,22 +36,40 @@
 }
 
 .forest-sidebar-actions {
+  min-height: 44px;
   display: flex;
   align-items: center;
   gap: 2px;
 }
 
-.forest-sort-menu {
-  position: relative;
+.forest-modes {
+  display: flex;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--secondary);
 }
-
-.forest-sort-dropdown {
-  min-width: 180px;
+.forest-modes button {
+  padding: 7px 10px;
+  border-radius: 9px;
+  font-size: .82rem;
+  color: var(--forest-muted);
+  white-space: nowrap;
 }
-
-.forest-sort-dropdown .header-theme-option {
-  min-height: 44px;
-  justify-content: space-between;
+.forest-modes button[aria-pressed="true"] {
+  color: var(--foreground);
+  background: var(--background);
+  box-shadow: 0 1px 3px #0002;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .forest-modes button, .forest-document-item, .forest-folder-node, .forest-icon-button {
+    transition: background-color 150ms ease-out, color 150ms ease-out;
+  }
+  .forest-tree, .forest-panel.is-expanded .forest-panel-content, .forest-drop-placeholder {
+    animation: forest-enter 220ms cubic-bezier(.22,1,.36,1);
+  }
+}
+@keyframes forest-enter {
+  from { opacity: 0; transform: translateY(5px); }
 }
 
 .forest-icon-button {
@@ -521,6 +539,9 @@
     flex-basis: 240px;
     padding-inline: 8px;
   }
+
+  .forest-modes button { padding-inline: 5px; }
+  .forest-sidebar-toolbar { gap: 2px; padding-inline: 0; }
 
   .forest-explorer {
     padding-inline: 8px !important;

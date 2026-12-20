@@ -3,9 +3,8 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { ForestTree } from "./ForestTree";
 import { ForestPanel } from "./ForestPanel";
 import { FolderToggleIcon } from "./FolderToggleIcon";
-import { ForestSortMenu } from "./ForestSortMenu";
 import { folderAncestors, type ForestDocument } from "../../utils/search/folders";
-import { compareDocuments, forestPageIdFromHref, forestPanelWindow, openForestDocument, type ForestSort } from "../../utils/forest-navigation";
+import { compareDocuments, forestPageIdFromHref, forestPanelWindow, openForestDocument } from "../../utils/forest-navigation";
 
 const dragType = "application/x-forest-document";
 export function ForestExplorer({ documents }: { documents: ForestDocument[] }) {
@@ -14,7 +13,8 @@ export function ForestExplorer({ documents }: { documents: ForestDocument[] }) {
   const [focusedId, setFocusedId] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [foldersReady, setFoldersReady] = useState(false);
-  const [sort, setSort] = useState<ForestSort>("title-asc");
+  const [flat, setFlat] = useState(false);
+  const sort = flat ? "edited-desc" : "title-asc";
   const [draggedId, setDraggedId] = useState("");
   const [dropSide, setDropSide] = useState<"replace" | "append" | null>(null);
   const [stackWidth, setStackWidth] = useState(0);
@@ -62,10 +62,10 @@ export function ForestExplorer({ documents }: { documents: ForestDocument[] }) {
     return () => observer.disconnect();
   }, [panels.length]);
   useEffect(() => {
-    if (!foldersReady || !focusedId) return;
+    if (flat || !foldersReady || !focusedId) return;
     const doc = documentsById.get(focusedId);
     if (doc) setExpanded((current) => new Set([...current, ...folderAncestors(doc.folderPath)]));
-  }, [focusedId, foldersReady, documentsById]);
+  }, [focusedId, foldersReady, documentsById, flat]);
   useEffect(() => {
     const host = viewportRef.current;
     const active = host?.querySelector<HTMLElement>(`[data-document-id="${focusedId}"]`);
@@ -102,7 +102,7 @@ export function ForestExplorer({ documents }: { documents: ForestDocument[] }) {
     const mobile = window.matchMedia("(max-width: 760px)").matches;
     navigate(openForestDocument(panels, id, mobile ? "replace" : mode, source), hash, !mobile && keepStack);
     const doc = documentsById.get(id);
-    if (doc) setExpanded((current) => new Set([...current, ...folderAncestors(doc.folderPath)]));
+    if (!flat && doc) setExpanded((current) => new Set([...current, ...folderAncestors(doc.folderPath)]));
   };
   const openLink = (href: string, source: string, title?: string) => {
     const id = forestPageIdFromHref(href, window.location.origin);
@@ -116,13 +116,30 @@ export function ForestExplorer({ documents }: { documents: ForestDocument[] }) {
   return <main className={`forest-explorer ${panels.length ? "has-panels" : "is-index"}`}>
     <aside className="forest-sidebar" aria-label="문서 목록">
 
-      <div className="forest-sidebar-toolbar"><span className="forest-document-count">문서 {documents.length}개</span><div className="forest-sidebar-actions"><button className="forest-icon-button" type="button" disabled={!allFolders.size} title={allExpanded ? "모든 폴더 접기" : "모든 폴더 펼치기"}
-        aria-label={allExpanded ? "모든 폴더 접기" : "모든 폴더 펼치기"} onClick={() => setExpanded(allExpanded ? new Set() : new Set(allFolders))}>
-        <FolderToggleIcon expanded={allExpanded} />
-      </button>
-        <ForestSortMenu value={sort} onChange={setSort} /></div></div>
-      <nav className="forest-document-list" ref={listRef} onScroll={(event) => { try { sessionStorage.setItem("forest_list_scroll_top", String(event.currentTarget.scrollTop)); } catch { } }}>
-        <ForestTree documents={visibleDocuments} expanded={expanded} selectedId={focusedId} sort={sort} itemRefs={itemRefs} folderRefs={folderRefs}
+      <div className="forest-sidebar-toolbar">
+        <span className="forest-document-count">문서 {documents.length}개</span>
+        <div className="forest-sidebar-actions">
+          <button type="button" className="forest-icon-button" style={{ visibility: flat ? "hidden" : "visible" }}
+            disabled={!allFolders.size} title={allExpanded ? "모든 폴더 접기" : "모든 폴더 펼치기"}
+            aria-label={allExpanded ? "모든 폴더 접기" : "모든 폴더 펼치기"}
+            onClick={() => setExpanded(allExpanded ? new Set() : new Set(allFolders))}>
+            <FolderToggleIcon expanded={allExpanded} />
+          </button>
+          <div className="forest-modes" role="group" aria-label="목록 보기">
+            {[false, true].map((individual) => (
+              <button key={String(individual)} type="button" aria-pressed={flat === individual}
+                title={individual ? "최근 수정순으로 보기" : "폴더별로 보기"}
+                onClick={() => {
+                  if (flat === individual) return;
+                  setFlat(individual);
+                  if (listRef.current) listRef.current.scrollTop = 0;
+                }}>{individual ? "문서" : "폴더"}</button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <nav className="forest-document-list" ref={listRef} onScroll={(event) => { if (flat) return; try { sessionStorage.setItem("forest_list_scroll_top", String(event.currentTarget.scrollTop)); } catch { } }}>
+        <ForestTree documents={visibleDocuments} expanded={expanded} selectedId={focusedId} flat={flat} itemRefs={itemRefs} folderRefs={folderRefs}
           onToggle={(path) => setExpanded((current) => { const next = new Set(current); if (next.has(path)) next.delete(path); else next.add(path); return next; })}
           onSelect={(doc) => open(doc.id, "replace")}
           onDragStart={(event, doc) => {
@@ -154,19 +171,19 @@ export function ForestExplorer({ documents }: { documents: ForestDocument[] }) {
         setDraggedId(""); setDropSide(null);
       }}>
       <div ref={viewportRef} className="forest-panel-viewport"><div className="forest-panel-track">
-      {!panels.length && !appendPreview && <div className="forest-document-placeholder">
-        <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M12 7h16l8 8v22a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4V7Z" />
-          <path d="M28 7v8h8M18 23h12M18 29h12M18 35h7" />
-        </svg>
-        <p>원하는 문서를 열어보세요.</p>
-      </div>}
-      {panels.map((id, index) => <ForestPanel key={id} document={documentsById.get(id) || linkedDocuments[id] || { id, title: "문서", folderPath: "", createdTime: "", lastEditedTime: "" }}
-        anchor={id === panels.at(-1) ? router.asPath.split("#")[1] || "" : ""}
-        collapsed={index < firstVisible || index >= firstVisible + visibleCount} mobileVisible={id === focusedId}
-        onExpand={() => setFocusedId(id)} onClose={() => navigate(panels.filter((value) => value !== id), "", stacked)}
-        onBack={() => navigate([])} onNavigate={(href, title) => openLink(href, id, title)} />)}
-      {appendPreview && <div className="forest-drop-placeholder" aria-hidden="true"><strong>여기에 문서 추가</strong><span>{documentsById.get(draggedId)?.title}</span></div>}
+        {!panels.length && !appendPreview && <div className="forest-document-placeholder">
+          <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 7h16l8 8v22a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4V7Z" />
+            <path d="M28 7v8h8M18 23h12M18 29h12M18 35h7" />
+          </svg>
+          <p>원하는 문서를 열어보세요.</p>
+        </div>}
+        {panels.map((id, index) => <ForestPanel key={id} document={documentsById.get(id) || linkedDocuments[id] || { id, title: "문서", folderPath: "", createdTime: "", lastEditedTime: "" }}
+          anchor={id === panels.at(-1) ? router.asPath.split("#")[1] || "" : ""}
+          collapsed={index < firstVisible || index >= firstVisible + visibleCount} mobileVisible={id === focusedId}
+          onExpand={() => setFocusedId(id)} onClose={() => navigate(panels.filter((value) => value !== id), "", stacked)}
+          onBack={() => navigate([])} onNavigate={(href, title) => openLink(href, id, title)} />)}
+        {appendPreview && <div className="forest-drop-placeholder" aria-hidden="true"><strong>여기에 문서 추가</strong><span>{documentsById.get(draggedId)?.title}</span></div>}
       </div></div>
       {!!draggedId && dropSide === "replace" && <div className="forest-drop-guide" aria-hidden="true"><strong>이 문서로 바꾸기</strong><span>열린 문서를 닫고 새로 열기</span></div>}
     </div>

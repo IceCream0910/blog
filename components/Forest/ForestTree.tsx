@@ -1,7 +1,7 @@
 import IonIcon from "@reacticons/ionicons";
 import { useMemo } from "react";
 import { buildFolderTree, type ForestDocument, type FolderNode } from "../../utils/search/folders";
-import { sortedFolders, type ForestSort } from "../../utils/forest-navigation";
+import { sortedFolders } from "../../utils/forest-navigation";
 import { FolderToggleIcon } from "./FolderToggleIcon";
 
 type Props = {
@@ -10,7 +10,7 @@ type Props = {
   selectedId: string;
   onToggle: (path: string) => void;
   onSelect: (document: ForestDocument) => void;
-  sort: ForestSort;
+  flat: boolean;
   onDragStart: (event: React.DragEvent, document: ForestDocument) => void;
   onDragEnd: () => void;
   itemRefs: React.MutableRefObject<Map<string, HTMLButtonElement>>;
@@ -18,9 +18,11 @@ type Props = {
 };
 
 export function ForestTree(props: Props) {
-  const root = useMemo(() => buildFolderTree(props.documents), [props.documents]);
+  const root = useMemo(() => props.flat
+    ? { ...buildFolderTree([]), documents: props.documents }
+    : buildFolderTree(props.documents), [props.documents, props.flat]);
   const renderFolder = (node: FolderNode) => <ul className="forest-tree-children">
-    {sortedFolders(node, props.sort).map((folder) => {
+    {sortedFolders(node, "title-asc").map((folder) => {
       const open = props.expanded.has(folder.path);
       return <li key={folder.path}>
         <button type="button" className="forest-folder-node" aria-expanded={open}
@@ -43,5 +45,5 @@ export function ForestTree(props: Props) {
       </button>
     </li>)}
   </ul>;
-  return <div className="forest-tree">{renderFolder(root)}</div>;
+  return <div key={String(props.flat)} className="forest-tree">{renderFolder(root)}</div>;
 }

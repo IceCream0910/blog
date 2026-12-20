@@ -61,3 +61,9 @@ test('only known same-origin document links can become panels; external and unre
     assert.equal(forestDocumentFromHref(href, origin, docs), undefined);
   }
 });
+
+test('individual view orders documents across folders by edit time and breaks ties by title', () => {
+  const docs = [doc('a', 'A', '', '01'), doc('z', 'Z', 'Foo/Bar', '03'), doc('b', 'B', 'Baz', '03')];
+  docs[0].createdTime = '2026-01-31T00:00:00Z';
+  assert.deepEqual(docs.sort((a, b) => compareDocuments(a, b, 'edited-desc')).map(d => d.id), ['b', 'z', 'a']);
+});
