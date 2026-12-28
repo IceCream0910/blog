@@ -40,7 +40,6 @@ export default function Home({ list, available }) {
         indexable={available}
         hasFeed={available}
       />
-      {!available && <p role="status">게시물 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</p>}
       <motion.h1 className="text-2xl text-gray-400 font-black mb-4 md:text-3xl text-balance" style={{ wordBreak: 'keep-all', overflowWrap: 'break-word' }}>
         안녕하세요, <span style={{ color: 'var(--foreground)' }}>윤태인</span>입니다.<br />
         <span style={{ color: 'var(--foreground)' }}>코드</span>, 그 사이의 <span style={{ color: 'var(--foreground)' }}>생각</span>을 기록합니다.

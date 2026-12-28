@@ -504,7 +504,7 @@ async function main() {
     await runAgainstServer('public429', async (request) => {
       const homepage = await request('/');
       const html = await homepage.text();
-      assert.match(html, /게시물 목록을 불러오지 못했어요/);
+      assert.doesNotMatch(html, /게시물 목록을 불러오지 못했어요/);
       assert.match(html, /name="robots" content="noindex,follow"/);
       assert.ok(!html.includes(`href="/${post}"`));
       assert.doesNotMatch(html, /application\/rss\+xml/);
