@@ -203,8 +203,12 @@ if (process.env.BLOG_SEO_FIXTURE === '1') {
         if (options?.headers?.cookie || options?.headers?.authorization) throw new Error('Public Notion probe sent credentials');
         if (mode === 'public429') return Response.json({ code: 'rate_limited' }, { status: 429, headers: { 'Retry-After': '120' } });
         if (mode === 'public') return Response.json({ code: 'unavailable' }, { status: 503 });
-        return Response.json({ recordMap: recordMap(Object.fromEntries(request.requests.flatMap(({ id }) =>
-          roots[id] ? [[id, roots[id]]] : []))) });
+        const scaleRoot = (id) => (mode?.startsWith('scale') || mode === 'poison') &&
+          [addedScaleId, ...scaleIds].includes(id) ? entry(root(id, 'Archive post')) : undefined;
+        return Response.json({ recordMap: recordMap(Object.fromEntries(request.requests.flatMap(({ id }) => {
+          const record = roots[id] ?? scaleRoot(id);
+          return record ? [[id, record]] : [];
+        }))) });
       }
       if (url.pathname.endsWith('/loadPageChunk')) {
         if (mode?.startsWith('scale') || mode === 'poison') {

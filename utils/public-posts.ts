@@ -166,7 +166,10 @@ export async function resolveBlogCollectionId(signal: AbortSignal) {
 let latestCollection: string | undefined;
 export const getBlogCollectionId = cacheCatalog(async () => {
   const id = await resolveBlogCollectionId(AbortSignal.timeout(10_000));
-  if (latestCollection && latestCollection !== id) positive.clear();
+  if (latestCollection && latestCollection !== id) {
+    positive.clear();
+    bodyProofs.clear();
+  }
   latestCollection = id;
   return id;
 });
@@ -192,6 +195,7 @@ async function checkBlogPost(id: string, recordMap: any, cache = catalogCache(),
   const parentId = notionId(blockValue(recordMap.block[id]).parent_id);
   const proof = { post, parentId, expires: observedAt + PROOF_MS, verifiedAt };
   if (parentId) positive.set(id, proof);
+  rememberBodyProof(id, true, post.modified, bodyStartedAt);
   return proof;
 }
 
@@ -202,6 +206,8 @@ export async function findBlogPost(id: string, recordMap?: any, bodyStartedAt?: 
 export async function revokeBlogPost(id: string, cache = catalogCache(), at = Date.now()) {
   const proof = positive.get(id);
   if (proof && proof.verifiedAt <= at) positive.delete(id);
+  const body = bodyProofs.get(id);
+  if (body?.ok && body.at <= at) bodyProofs.delete(id);
   const known = latestCatalog?.byId.has(id) || await isKnownCatalogId(cache, id).catch((error) => {
     console.error('Cannot check prior blog membership:', error);
     return false;
@@ -240,62 +246,54 @@ export async function findIndexableBlogPost(id: string, recordMap: any, cache = 
   }
 }
 
-async function verifySlice(rows: CatalogEntry[]) {
-  if (!rows.length) return [];
-  const collectionId = await getBlogCollectionId();
-  const signal = AbortSignal.timeout(12_000);
-  const cache = catalogCache();
-  const posts: CatalogEntry[] = [];
-  for (let start = 0; start < rows.length; start += PROBE_CONCURRENCY) {
-    const results = await Promise.allSettled(rows.slice(start, start + PROBE_CONCURRENCY).map(async (entry) => {
-      const id = entry.post.id;
-      const bodyStartedAt = Date.now();
-      try {
-        const recordMap = await getPublicPageRoot(id, signal);
-        if (!hasReadRole(recordMap.block[id])) throw new Error('Unverified public Notion page role');
-        if (isBlogRoot(recordMap, id, collectionId)) return entry;
-      } catch (error) {
-        if (!isNotionNotFound(error)) throw error;
-      }
-      await revokeBlogPost(id, cache, bodyStartedAt);
-      return null;
-    }));
-    for (const result of results) {
-      if (result.status === 'rejected') throw result.reason;
-      if (result.value) posts.push(result.value);
-    }
-  }
-  return posts;
+// Discovery is verified in two stages so list refreshes stay within Notion's
+// anonymous rate limits:
+// 1. Root records for every row in one syncRecordValues request per 100 rows.
+//    Role, alive and parent are checked on every refresh, so unpublishing,
+//    archiving or moving a post is still reflected immediately.
+// 2. The page endpoint (loadPageChunk) that renders the post. A readable root
+//    does not prove the page itself loads (see the "divergent" smoke case), so
+//    a successful probe is kept as a body proof until the row is edited.
+//    Only unproven rows are probed, instead of every row on every refresh.
+const ROOT_BATCH_SIZE = 100;
+const BODY_PROOF_MS = 24 * 60 * 60_000;
+const BODY_DENIAL_MS = 10 * 60_000;
+const MAX_BODY_PROOFS = 2_000;
+const HOME_BODY_PROBES = 3;
+const bodyProofs = new Map<string, { ok: boolean; modified: string | null; at: number }>();
+const pendingProbes = new Map<string, Promise<boolean>>();
+
+function rememberBodyProof(id: string, ok: boolean, modified: string | null, at: number) {
+  const existing = bodyProofs.get(id);
+  if (existing && existing.modified === modified && existing.at > at) return;
+  bodyProofs.delete(id);
+  bodyProofs.set(id, { ok, modified, at });
+  if (bodyProofs.size > MAX_BODY_PROOFS) bodyProofs.delete(bodyProofs.keys().next().value);
 }
 
-export async function getPublicPosts() {
-  return verifySlice((await getCatalog()).rows.slice(0, RECENT_LIMIT));
+function bodyProof({ post }: CatalogEntry, now = Date.now()) {
+  const proof = bodyProofs.get(post.id);
+  if (!proof || proof.modified !== post.modified) return;
+  if (now - proof.at < (proof.ok ? BODY_PROOF_MS : BODY_DENIAL_MS)) return proof;
 }
 
-export async function getSitemapCandidates() {
-  return [...(await getCatalog()).byId.keys()].sort();
+function awaitWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => { signal.removeEventListener('abort', onAbort); resolve(value); },
+      (error) => { signal.removeEventListener('abort', onAbort); reject(error); },
+    );
+  });
 }
 
-export async function getSitemapPosts(ids: string[]) {
-  const { byId } = await getCatalog();
-  return verifySlice(ids.flatMap((id) => byId.get(id) ?? []));
-}
-
-// The home lists every catalog row. Probing each page with loadPageChunk sent
-// one anonymous request per post on every ISR refresh, tripping Notion's 429
-// and the shared cooldown. syncRecordValues returns the same anonymous root
-// records (role, parent, alive) for many pages in a single request.
-const HOME_BATCH_SIZE = 100;
-
-async function verifyHomeRows(rows: CatalogEntry[]) {
-  if (!rows.length) return [];
-  const collectionId = await getBlogCollectionId();
-  const signal = AbortSignal.timeout(12_000);
-  const cache = catalogCache();
+async function verifyRoots(rows: CatalogEntry[], collectionId: string, signal: AbortSignal, cache: ReturnType<typeof catalogCache>) {
   const notion = new NotionAPI();
   const posts: CatalogEntry[] = [];
-  for (let start = 0; start < rows.length; start += HOME_BATCH_SIZE) {
-    const slice = rows.slice(start, start + HOME_BATCH_SIZE);
+  for (let start = 0; start < rows.length; start += ROOT_BATCH_SIZE) {
+    const slice = rows.slice(start, start + ROOT_BATCH_SIZE);
     const bodyStartedAt = Date.now();
     // retry: 0 — notion-client otherwise waits out a 60s cooldown on 429.
     const result = await notion.getBlocks(slice.map(({ post }) => post.id), { signal, retry: 0 });
@@ -318,6 +316,89 @@ async function verifyHomeRows(rows: CatalogEntry[]) {
   return posts;
 }
 
+function probeBody(entry: CatalogEntry, collectionId: string, signal: AbortSignal, cache: ReturnType<typeof catalogCache>) {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  const id = entry.post.id;
+  const key = `${collectionId}:${id}:${entry.post.modified ?? ''}`;
+  let pending = pendingProbes.get(key);
+  if (!pending) {
+    pending = (async () => {
+      const bodyStartedAt = Date.now();
+      try {
+        const recordMap = await getPublicPageRoot(id, AbortSignal.timeout(10_000));
+        if (!hasReadRole(recordMap.block[id])) throw new Error('Unverified public Notion page role');
+        if (isBlogRoot(recordMap, id, collectionId)) {
+          if (await catalogDenies(cache, id, bodyStartedAt)) return false;
+          rememberBodyProof(id, true, entry.post.modified, bodyStartedAt);
+          return true;
+        }
+      } catch (error) {
+        if (!isNotionNotFound(error)) throw error;
+      }
+      await revokeBlogPost(id, cache, bodyStartedAt);
+      rememberBodyProof(id, false, entry.post.modified, bodyStartedAt);
+      return false;
+    })().finally(() => {
+      if (pendingProbes.get(key) === pending) pendingProbes.delete(key);
+    });
+    pendingProbes.set(key, pending);
+    pending.catch(() => {});
+  }
+  return awaitWithSignal(pending, signal);
+}
+
+/**
+ * @param probeLimit Unproven rows to probe. Infinity: every listed row must
+ *   carry a body proof and any probe failure fails the whole list (discovery).
+ *   Finite: probe failures stop probing, and rows beyond the limit are listed
+ *   on their root record alone until a later refresh proves them (home).
+ */
+async function verifyRows(rows: CatalogEntry[], probeLimit = Infinity) {
+  if (!rows.length) return [];
+  const collectionId = await getBlogCollectionId();
+  const signal = AbortSignal.timeout(12_000);
+  const cache = catalogCache();
+  const roots = await verifyRoots(rows, collectionId, signal, cache);
+  const excluded = new Set<string>();
+  const unproven: CatalogEntry[] = [];
+  for (const entry of roots) {
+    const proof = bodyProof(entry);
+    if (!proof) unproven.push(entry);
+    else if (!proof.ok) excluded.add(entry.post.id);
+  }
+  const probes = unproven.slice(0, probeLimit);
+  probing: for (let start = 0; start < probes.length; start += PROBE_CONCURRENCY) {
+    const batch = probes.slice(start, start + PROBE_CONCURRENCY);
+    const results = await Promise.allSettled(batch.map((entry) => probeBody(entry, collectionId, signal, cache)));
+    for (const [index, result] of results.entries()) {
+      if (result.status === 'fulfilled') {
+        if (!result.value) excluded.add(batch[index].post.id);
+        continue;
+      }
+      if (probeLimit === Infinity) throw result.reason;
+      console.error('Deferred blog body verification:', result.reason);
+      break probing;
+    }
+  }
+  return roots.filter(({ post }) => !excluded.has(post.id));
+}
+
+export async function getPublicPosts() {
+  return verifyRows((await getCatalog()).rows.slice(0, RECENT_LIMIT));
+}
+
+export async function getSitemapCandidates() {
+  return [...(await getCatalog()).byId.keys()].sort();
+}
+
+export async function getSitemapPosts(ids: string[]) {
+  const { byId } = await getCatalog();
+  return verifyRows(ids.flatMap((id) => byId.get(id) ?? []));
+}
+
+// The home lists every row. Requiring a fresh body probe per row on each ISR
+// refresh tripped Notion's 429 and left the page stale, so it probes a few
+// unproven rows per refresh (newest first) and converges on later refreshes.
 export async function getHomePosts() {
-  return verifyHomeRows((await getCatalog()).rows);
+  return verifyRows((await getCatalog()).rows, HOME_BODY_PROBES);
 }

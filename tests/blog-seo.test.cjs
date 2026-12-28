@@ -152,37 +152,117 @@ test('catalog groups requests and retries after errors without publishing partia
   }
 });
 
-test('home verifies every row with batched anonymous records instead of per-page loadPageChunk', async () => {
-  const modulePath = require.resolve('../utils/public-posts.ts');
-  delete require.cache[modulePath];
-  const { getHomePosts } = require(modulePath);
-  const original = global.fetch;
-  const previousKey = process.env.NOTION_API_KEY;
-  process.env.NOTION_API_KEY = 'fixture';
-  const rows = [fixture.first, fixture.forestRow, fixture.second,
-    { ...fixture.first, id: fixture.privatePost }, { ...fixture.first, id: fixture.wrongParent }];
+function batchedDiscoveryFetch(rows, { divergent = new Set(), throttled = new Set(), deniedRoots = new Set() } = {}) {
   const calls = [];
-  global.fetch = async (url, options) => {
+  const fetch = async (url, options) => {
     const body = JSON.parse(options.body);
     calls.push({ url, body });
-    if (url.startsWith('https://api.notion.com')) return Response.json({ results: rows, has_more: false });
+    if (url.startsWith('https://api.notion.com')) return Response.json({ results: rows(), has_more: false });
     if (url.endsWith('/syncRecordValuesMain')) return Response.json({ recordMap: {
-      block: Object.fromEntries(body.requests.map(({ id }) => [id, fixture.roots[id]])),
+      block: Object.fromEntries(body.requests.map(({ id }) => [
+        id,
+        deniedRoots.has(id) ? { role: 'none', value: fixture.roots[id].value } : fixture.roots[id],
+      ])),
     } });
+    if (url.endsWith('/loadPageChunk')) {
+      const id = notionId(body.pageId);
+      if (divergent.has(id)) return Response.json({ code: 'object_not_found' }, { status: 404 });
+      if (throttled.has(id)) return Response.json({}, { status: 503 });
+      return Response.json({ recordMap: { block: { [id]: fixture.roots[id] } } });
+    }
     throw new Error(`unexpected request ${url}`);
   };
+  const count = (suffix) => calls.filter(({ url }) => url.endsWith(suffix)).length;
+  const probed = () => calls.filter(({ url }) => url.endsWith('/loadPageChunk')).map(({ body }) => notionId(body.pageId));
+  return { fetch, calls, count, probed, reset: () => { calls.length = 0; } };
+}
+
+async function withBatchedDiscovery(rows, options, run) {
+  const modulePath = require.resolve('../utils/public-posts.ts');
+  delete require.cache[modulePath];
+  const posts = require(modulePath);
+  const original = global.fetch;
+  const realNow = Date.now;
+  const previousKey = process.env.NOTION_API_KEY;
+  process.env.NOTION_API_KEY = 'fixture';
+  const clock = { now: realNow() };
+  Date.now = () => clock.now;
+  const mock = batchedDiscoveryFetch(rows, options);
+  global.fetch = mock.fetch;
   try {
-    const posts = await getHomePosts();
-    assert.deepEqual(posts.map(({ post }) => post.id), [fixture.post, fixture.fallback]);
-    assert.equal(calls.filter(({ url }) => url.endsWith('/loadPageChunk')).length, 0);
-    const pageBatches = calls.filter(({ url, body }) => url.endsWith('/syncRecordValuesMain') &&
-      body.requests.some(({ id }) => id === fixture.post));
-    assert.equal(pageBatches.length, 1);
+    await run(posts, mock, clock);
   } finally {
     global.fetch = original;
+    Date.now = realNow;
     if (previousKey === undefined) delete process.env.NOTION_API_KEY;
     else process.env.NOTION_API_KEY = previousKey;
   }
+}
+
+test('discovery checks roots in one batch and probes page bodies only until proven', async () => {
+  let rows = [fixture.first, fixture.forestRow, fixture.second,
+    { ...fixture.first, id: fixture.privatePost }, { ...fixture.first, id: fixture.wrongParent }];
+  const deniedRoots = new Set();
+  await withBatchedDiscovery(() => rows, { deniedRoots }, async ({ getPublicPosts, getSitemapPosts }, mock, clock) => {
+    const [rss, llms, sitemap] = await Promise.all([
+      getPublicPosts(),
+      getPublicPosts(),
+      getSitemapPosts([fixture.post, fixture.fallback]),
+    ]);
+    for (const list of [rss, llms, sitemap]) {
+      assert.deepEqual(list.map(({ post }) => post.id), [fixture.post, fixture.fallback]);
+    }
+    // Private/foreign roots are rejected in batch, and concurrent routes share in-flight probes.
+    assert.deepEqual(mock.probed(), [fixture.post, fixture.fallback]);
+    mock.reset();
+    clock.now += 10_001;
+    assert.deepEqual((await getPublicPosts()).map(({ post }) => post.id), [fixture.post, fixture.fallback]);
+    assert.equal(mock.count('/loadPageChunk'), 0);
+    assert.ok(mock.calls.some(({ url, body }) => url.endsWith('/syncRecordValuesMain') &&
+      body.requests.some(({ id }) => id === fixture.post)));
+    // Unpublishing is detected immediately by the batched root check even without a last_edited_time change.
+    deniedRoots.add(fixture.fallback);
+    mock.reset();
+    clock.now += 10_001;
+    assert.deepEqual((await getPublicPosts()).map(({ post }) => post.id), [fixture.post]);
+    assert.equal(mock.count('/loadPageChunk'), 0);
+    deniedRoots.delete(fixture.fallback);
+    // An edit invalidates only that row's body proof.
+    rows = rows.map((row) => row === fixture.first ? { ...row, last_edited_time: '2025-03-01T00:00:00.000Z' } : row);
+    mock.reset();
+    clock.now += 10_001;
+    await getPublicPosts();
+    assert.deepEqual(mock.probed(), [fixture.post, fixture.fallback]);
+  });
+});
+
+test('discovery never lists a readable root whose page endpoint is not found, and fails on unresolved bodies', async () => {
+  const rows = () => [fixture.first, fixture.second];
+  await withBatchedDiscovery(rows, { divergent: new Set([fixture.fallback]) }, async ({ getPublicPosts }, mock, clock) => {
+    assert.deepEqual((await getPublicPosts()).map(({ post }) => post.id), [fixture.post]);
+    mock.reset();
+    clock.now += 10_001;
+    assert.deepEqual((await getPublicPosts()).map(({ post }) => post.id), [fixture.post]);
+    assert.equal(mock.count('/loadPageChunk'), 0);
+  });
+  await withBatchedDiscovery(rows, { throttled: new Set([fixture.fallback]) }, async ({ getPublicPosts }) => {
+    await assert.rejects(getPublicPosts(), /503/);
+  });
+});
+
+test('home probes a bounded number of unproven bodies and still refreshes when probes fail', async () => {
+  const rows = () => [fixture.first, fixture.second, { ...fixture.first, id: fixture.privatePost }];
+  await withBatchedDiscovery(rows, { throttled: new Set([fixture.post]) }, async ({ getHomePosts }, mock, clock) => {
+    assert.deepEqual((await getHomePosts()).map(({ post }) => post.id), [fixture.post, fixture.fallback]);
+    assert.ok(mock.count('/loadPageChunk') <= 3);
+  });
+  await withBatchedDiscovery(rows, { divergent: new Set([fixture.fallback]) }, async ({ getHomePosts }, mock, clock) => {
+    assert.deepEqual((await getHomePosts()).map(({ post }) => post.id), [fixture.post]);
+    mock.reset();
+    clock.now += 10_001;
+    assert.deepEqual((await getHomePosts()).map(({ post }) => post.id), [fixture.post]);
+    assert.equal(mock.count('/loadPageChunk'), 0);
+  });
 });
 
 test('only current anonymous membership and an unexpired positive proof survive catalog throttling', async () => {

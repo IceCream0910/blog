@@ -530,6 +530,7 @@ header.header-menu-open {
 }
 
 .post-reading-layout .post-narration-content .notion-asset-wrapper {
+  width: 100%;
   min-width: 0;
   max-width: 100%;
 }
