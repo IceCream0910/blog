@@ -3,7 +3,7 @@ import { blockValue } from './backlink-graph';
 import { notionId } from './blog-urls';
 import { getDatabase } from './get-database';
 import { getPublicPageRoot, isNotionNotFound } from './get-notion-page';
-import { hasReadRole } from './public-notion-records';
+import { deniesRead, hasReadRole } from './public-notion-records';
 import { catalogCache, catalogDenies, isKnownCatalogId, rememberCatalogDenial, rememberCatalogMembership } from './blog-catalog-observations';
 
 export const POST_DATABASE_ID = '1a346171ed574b0a9c1c3f5a29b39919';
@@ -281,6 +281,43 @@ export async function getSitemapPosts(ids: string[]) {
   return verifySlice(ids.flatMap((id) => byId.get(id) ?? []));
 }
 
+// The home lists every catalog row. Probing each page with loadPageChunk sent
+// one anonymous request per post on every ISR refresh, tripping Notion's 429
+// and the shared cooldown. syncRecordValues returns the same anonymous root
+// records (role, parent, alive) for many pages in a single request.
+const HOME_BATCH_SIZE = 100;
+
+async function verifyHomeRows(rows: CatalogEntry[]) {
+  if (!rows.length) return [];
+  const collectionId = await getBlogCollectionId();
+  const signal = AbortSignal.timeout(12_000);
+  const cache = catalogCache();
+  const notion = new NotionAPI();
+  const posts: CatalogEntry[] = [];
+  for (let start = 0; start < rows.length; start += HOME_BATCH_SIZE) {
+    const slice = rows.slice(start, start + HOME_BATCH_SIZE);
+    const bodyStartedAt = Date.now();
+    // retry: 0 — notion-client otherwise waits out a 60s cooldown on 429.
+    const result = await notion.getBlocks(slice.map(({ post }) => post.id), { signal, retry: 0 });
+    const block = result?.recordMap?.block;
+    if (!block) throw new Error('Incomplete public Notion block response');
+    for (const entry of slice) {
+      const id = entry.post.id;
+      const record = block[id];
+      const root = blockValue(record);
+      if (deniesRead(record) || root?.alive === false) {
+        await revokeBlogPost(id, cache, bodyStartedAt);
+        continue;
+      }
+      if (!hasReadRole(record)) throw new Error('Unverified public Notion page role');
+      if (root?.id !== id || root.type !== 'page') throw new Error(`Incomplete Notion page response: ${id}`);
+      if (isBlogRoot({ block }, id, collectionId)) posts.push(entry);
+      else await revokeBlogPost(id, cache, bodyStartedAt);
+    }
+  }
+  return posts;
+}
+
 export async function getHomePosts() {
-  return verifySlice((await getCatalog()).rows);
+  return verifyHomeRows((await getCatalog()).rows);
 }

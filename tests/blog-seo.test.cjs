@@ -152,6 +152,39 @@ test('catalog groups requests and retries after errors without publishing partia
   }
 });
 
+test('home verifies every row with batched anonymous records instead of per-page loadPageChunk', async () => {
+  const modulePath = require.resolve('../utils/public-posts.ts');
+  delete require.cache[modulePath];
+  const { getHomePosts } = require(modulePath);
+  const original = global.fetch;
+  const previousKey = process.env.NOTION_API_KEY;
+  process.env.NOTION_API_KEY = 'fixture';
+  const rows = [fixture.first, fixture.forestRow, fixture.second,
+    { ...fixture.first, id: fixture.privatePost }, { ...fixture.first, id: fixture.wrongParent }];
+  const calls = [];
+  global.fetch = async (url, options) => {
+    const body = JSON.parse(options.body);
+    calls.push({ url, body });
+    if (url.startsWith('https://api.notion.com')) return Response.json({ results: rows, has_more: false });
+    if (url.endsWith('/syncRecordValuesMain')) return Response.json({ recordMap: {
+      block: Object.fromEntries(body.requests.map(({ id }) => [id, fixture.roots[id]])),
+    } });
+    throw new Error(`unexpected request ${url}`);
+  };
+  try {
+    const posts = await getHomePosts();
+    assert.deepEqual(posts.map(({ post }) => post.id), [fixture.post, fixture.fallback]);
+    assert.equal(calls.filter(({ url }) => url.endsWith('/loadPageChunk')).length, 0);
+    const pageBatches = calls.filter(({ url, body }) => url.endsWith('/syncRecordValuesMain') &&
+      body.requests.some(({ id }) => id === fixture.post));
+    assert.equal(pageBatches.length, 1);
+  } finally {
+    global.fetch = original;
+    if (previousKey === undefined) delete process.env.NOTION_API_KEY;
+    else process.env.NOTION_API_KEY = previousKey;
+  }
+});
+
 test('only current anonymous membership and an unexpired positive proof survive catalog throttling', async () => {
   const modulePath = require.resolve('../utils/public-posts.ts');
   delete require.cache[modulePath];
